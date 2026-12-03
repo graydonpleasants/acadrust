@@ -857,6 +857,47 @@ impl TinSurface {
 mod tests {
     use super::*;
 
+    const NATIVE_TIN_31_DEFINITIONS: &[u8] = include_bytes!(
+        "../../../tests/fixtures/civil-tin-definition-count/tin-31-definitions.bin"
+    );
+    const NATIVE_TIN_32_DEFINITIONS: &[u8] = include_bytes!(
+        "../../../tests/fixtures/civil-tin-definition-count/tin-32-definitions.bin"
+    );
+
+    #[test]
+    fn reads_native_tin_definitions_across_the_31_operation_threshold() {
+        for (body, expected) in [
+            (NATIVE_TIN_31_DEFINITIONS, 31),
+            (NATIVE_TIN_32_DEFINITIONS, 32),
+        ] {
+            let mut bits = Bits::new(body, 0, body.len() * 8);
+            let definitions = read_definitions(&mut bits)
+                .unwrap_or_else(|| panic!("read all {expected} stored definitions"));
+            assert_eq!(definitions.list.len(), expected);
+            assert!(definitions.list.iter().all(|d| matches!(
+                d.operation,
+                TinOperation::Breaklines(TinBreaklineType::Standard, _)
+            )));
+            assert!(marker(&mut bits).is_some());
+        }
+    }
+
+    #[test]
+    fn finds_native_tin_mesh_after_extended_definitions() {
+        for (body, vertices, visible_triangles) in [
+            (NATIVE_TIN_31_DEFINITIONS, 97, 120),
+            (NATIVE_TIN_32_DEFINITIONS, 100, 124),
+        ] {
+            let end = body.len() * 8;
+            let mut bits = Bits::new(body, 0, end);
+            read_definitions(&mut bits).expect("read the mesh's preceding definitions");
+            let start = marker(&mut bits).expect("find the mesh marker after the definitions");
+            let (surface, _) = read_at(body, start, end).expect("read the native TIN mesh");
+            assert_eq!(surface.vertices.len(), vertices);
+            assert_eq!(surface.visible_triangles().count(), visible_triangles);
+        }
+    }
+
     fn bits_of(s: &str) -> Vec<u8> {
         let s: Vec<u8> = s.bytes().filter(|b| *b == b'0' || *b == b'1').collect();
         s.chunks(8).map(|c| c.iter().enumerate().fold(0u8, |a, (i, b)| a | ((b - b'0') << (7 - i)))).collect()
